@@ -20,8 +20,8 @@ const PUBLIC_SYNC_RETRY = 'LK_PUBLIC_SYNC_RETRY_V1';
 const PUBLIC_SYNC_DELAY_MS = 30000;
 const REVIEW_LEASE_MS = 120000;
 const REVIEW_LEASE_PREFIX = 'LK_REVIEW_SESSION_V1_';
-const LATEST_APP_VERSION_CODE = 10;
-const LATEST_APP_VERSION_NAME = '1.0.9';
+const LATEST_APP_VERSION_CODE = 11;
+const LATEST_APP_VERSION_NAME = '1.0.10';
 const APP_DOWNLOAD_URL_PROPERTY = 'PC_DOWNLOAD_URL';
 const ROLE_INSTRUCTOR = 'instructor';
 const ROLE_CADET = 'cadet';
@@ -145,7 +145,7 @@ function doGet() {
     ok: true,
     service: 'FPV Комісія',
     version: API_VERSION,
-    serverBuild: 'pc-api26-c94f2c63543ad054',
+    serverBuild: 'pc-api26-4ae66c534df933c8',
     resultDeletion: true,
     deletedAttemptRetakes: true,
     individualRetakes: true,

@@ -1,6 +1,6 @@
 {
   "name": "fpv-komisiia-pc",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "type": "module",
   "scripts": {
@@ -47,5 +47,5 @@
     "playwright": "1.62.1"
   },
   "executableName": "FPV-Komisiia-PC.exe",
-  "versionCode": 10
+  "versionCode": 11
 }
