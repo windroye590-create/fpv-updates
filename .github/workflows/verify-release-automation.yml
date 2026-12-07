@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-      - run: python3 -m pip install Pillow==12.3.0 cryptography==50.0.2 openpyxl==3.1.5
+      - run: python3 -m pip install Pillow==12.3.0 cryptography==50.0.2 openpyxl==3.1.5 python-docx==1.2.0 lxml==6.0.2
       - name: Check actual credentials without deployment
         if: github.event_name == 'workflow_dispatch' && inputs.check_credentials && github.ref == 'refs/heads/main'
         env:
@@ -84,10 +84,15 @@ jobs:
           node tests/cadet-card-ui.mjs
           node tests/section-filters-ui.mjs
           node tests/results-ui.mjs
+          node tests/instructors-ui.mjs
+          node tests/user-result-edits-ui.mjs
           node tests/responsive-ui.mjs
           node tests/test-access-intake-ui.mjs
           node tests/optimization-ui.mjs
+          node tests/global-optimization-ui.mjs
           node tests/packaged-startup.mjs
+          node tests/cadet-menu-audit.mjs
+          node tests/exam-pause-ui.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

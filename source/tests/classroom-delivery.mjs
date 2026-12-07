@@ -39,7 +39,7 @@ await check('Invalid credentials and account throttling fail immediately; persis
  }
  let attempts=0,pauses=0;
  await assert.rejects(()=>C.signIn('name','password','',async()=>{attempts++;throw Object.assign(Error('busy'),{code:'BUSY'});},async()=>{pauses++;}),x=>x.code==='BUSY');
- assert.equal(attempts,7);assert.equal(pauses,6);
+ assert.equal(attempts,11);assert.equal(pauses,10);
 });
 const training=regressionTest('Клас: приймання без публічної таблиці',2);
 await check('Twenty test starts retry only capacity errors and keep the original request envelope',async()=>{
@@ -118,8 +118,80 @@ await check('Account polling yields to a user action, preserves dirty local data
 });
 context.publishVisibleResult_=publish;
 await check('Authenticated background polling eventually publishes every accepted training result once',()=>{
+ context.CacheService.getScriptCache().remove(context.ATTEMPT_TRAFFIC_CACHE_); // classroom has finished submitting
  for(let i=0;i<25;i++)raw('GET','/api/public-table-sync',instructorToken);
  for(const person of people){const r=context.listResults_(person.user.id).find(r=>r.testId===training.id);assert.equal(publicRows(context.publicResultsSheet_()).filter(row=>String(row[7])===String(r.id)).length,1);}
+});
+await check('Ten concurrent 50-question exams survive BUSY, lost final acknowledgements and a restart',async()=>{
+ const large=api('POST','/api/instructor/tests',instructorToken,{
+  title:'Контроль 10 × 50',mode:'exam',durationMinutes:30,published:true,
+  questions:Array.from({length:50},(_,q)=>({text:'Контрольне питання '+(q+1),
+   answers:Array.from({length:4},(_,i)=>({text:'Варіант '+(i+1),isCorrect:i===0}))}))
+ }).test;
+ const cohort=Array.from({length:10},(_,i)=>api('POST','/api/register','',{
+  username:'classroom_50_'+i,fullName:'Курсант контрольного класу '+i,groupId:group.id,...derived
+ }));
+ const records=await Promise.all(cohort.map(async(person,index)=>{
+  const device=crypto.randomUUID(),complete=[],finishRequests=[];
+  let local={run:null},disk,simulatedFault=index<5?'busy':'lost',clock=10000;
+  function connect(){
+   return createExamSession({session:()=>person,account:()=>local,deviceId:()=>device,
+    now:()=>clock,pause:async()=>{},persist:async()=>{disk=structuredClone(local);},
+    completed:async reply=>{complete.push(reply);},
+    rpc:async(method,path,body,token)=>{
+     // Yield before entering the real server handler so all ten client calls
+     // are in flight before the synchronous Sheets model handles any of them.
+     await new Promise(resolve=>setImmediate(resolve));
+     const finishing=path.endsWith('/finish');
+     if(finishing)finishRequests.push(structuredClone(body));
+     if(finishing&&simulatedFault==='busy'){
+      simulatedFault=null;
+      return withBusy(()=>raw(method,path,token,body));
+     }
+     const reply=raw(method,path,token,body);
+     if(finishing&&simulatedFault==='lost'){
+      simulatedFault=null;
+      throw Object.assign(Error('Lost final acknowledgement'),{code:'NETWORK'});
+     }
+     return reply;
+    }
+   });
+  }
+  let controller=connect();
+  await controller.start(large.id);
+  const expected={};
+  for(let i=0;i<large.questions.length;i++){
+   const q=large.questions[i],chosen=q.answers[(i+index)%4];
+   expected[q.id]=String(chosen.id);
+   if(i<25)local.run.answers[q.id]=expected[q.id];
+  }
+  await controller.sync();
+  local.run.answers={...expected};
+  await assert.rejects(()=>controller.finish(),e=>e.code===(index<5?'BUSY':'NETWORK'));
+  assert.deepEqual(disk.run.finishCheckpoint.answers,expected);
+  assert.equal(disk.examRequest.requestId,finishRequests[0].requestId);
+  local=structuredClone(disk);
+  clock+=1000;
+  controller=connect();
+  await controller.discover();
+  await controller.sync();
+  assert.equal(local.run,null);
+  assert.equal(local.examRequest,undefined);
+  assert.equal(complete.length,1);
+  const replay=finishRequests.slice(1);
+  if(index<5)assert.equal(replay.length,1);
+  for(const request of replay)assert.deepEqual(request,finishRequests[0]);
+  const actual=context.listResults_(person.user.id).filter(result=>result.testId===large.id);
+  assert.equal(actual.length,1);
+  assert.deepEqual(JSON.parse(context.resultRecordById_(actual[0].id).row[13]),expected);
+  assert.equal(actual[0].correct,large.questions.filter(q=>String(q.answers[0].id)===expected[q.id]).length);
+  return actual[0];
+ }));
+ assert.equal(new Set(records.map(result=>result.id)).size,10);
+ context.CacheService.getScriptCache().remove(context.ATTEMPT_TRAFFIC_CACHE_);
+ for(let i=0;i<12;i++)raw('GET','/api/public-table-sync',instructorToken);
+ const rows=publicRows(context.publicResultsSheet_());
+ for(const result of records)assert.equal(rows.filter(row=>String(row[7])===String(result.id)).length,1);
 });
 fs.mkdirSync(new URL('../verification/',import.meta.url),{recursive:true});
 fs.writeFileSync(new URL('../verification/classroom-delivery.json',import.meta.url),JSON.stringify({passed:checks.length,cadets:20,checks,backend:'actual Code.gs with synthetic Sheets doubles',clients:'actual core.js, exam-session.js, account-sync.js',liveGoogleLoadMeasured:false},null,2));

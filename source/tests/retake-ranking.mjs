@@ -63,6 +63,23 @@ await check('An Excel matrix counts the last version once while preserving both 
  assert.equal(model.sheets[0].rows.length,2);assert.equal(model.sheets[1].columns.length,6);
  assert.equal(model.sheets[1].rows[0][3].v,0);assert.equal(model.sheets[1].rows[0].at(-2),1);
 });
+await check('An individual retake appears in history and its own export without changing the group ranking or matrix',()=>{
+ const originalTest={...oldTest,canonicalTestId:String(oldTest.id)};
+ const individualRetake={userId:String(cadet.user.id),sourceTestId:String(oldTest.id),sourceResultId:String(oldResult.id)};
+ const retakeTest={id:'individual-test',title:'Метеорологія — перездача',published:true,individualRetake};
+ const retake={...oldResult,id:'individual-result',testId:retakeTest.id,canonicalTestId:retakeTest.id,testTitle:retakeTest.title,individualRetake:true,score:0,passed:false,correct:0,earnedPoints:0};
+ const peer={...cadet.user,id:'other-cadet',username:'other-cadet'};
+ const base={results:[oldResult],tests:[originalTest],cadets:[cadet.user,peer]};
+ const both={...base,results:[...base.results,retake],tests:[...base.tests,retakeTest]};
+ assert.deepEqual(buildRanking(both,group.name),buildRanking(base,group.name));
+ assert.deepEqual(buildRanking({...both,tests:base.tests},group.name),buildRanking(base,group.name),'Archived private results remain excluded from ranking');
+ const report=reportModel(both);
+ assert.deepEqual(report.sheets[0].rows.map(row=>row[13]).sort(),[String(oldResult.id),retake.id].sort());
+ assert.deepEqual(report.sheets[1],reportModel(base).sheets[1]);
+ const selected=reportModel({results:[retake],tests:[retakeTest],cadets:both.cadets,selectedTestId:retakeTest.id});
+ assert.deepEqual(selected.sheets[1].rows.map(row=>[row[2],row[3].v,row[4]]),[[cadet.user.username,0,1]]);
+ assert.equal(selected.sheets[0].rows[0][13],retake.id);
+});
 await check('Upgrading an existing report fills canonical keys without replaying a stale backup or changing manual cells',()=>{
  const sheet=context.publicResultsSheet_(),book=context.publicResultsSpreadsheet_(false),props=context.PropertiesService.getScriptProperties();
  const column=sheet.rows[0].indexOf('_Ключ тесту');assert.ok(column>=0);

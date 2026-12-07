@@ -2,12 +2,17 @@ name: Перевірити сховище справжнього Windows EXE
 
 on:
   workflow_dispatch:
+    inputs:
+      exam_delivery:
+        description: Перевірити іспит із 50 питань після відключення мережі
+        type: boolean
+        default: false
   workflow_run:
     workflows: ['Випустити EXE та Apps Script']
     types: [completed]
   push:
     branches: [main]
-    paths: ['channel/FPV-Komisiia-PC.exe', 'source/tests/windows-private-storage.py', '.github/workflows/windows-native-audit.yml']
+    paths: ['channel/FPV-Komisiia-PC.exe', 'source/tests/windows-private-storage.py', 'source/tests/windows-http-compression.py', '.github/workflows/windows-native-audit.yml']
 
 permissions:
   contents: read
@@ -45,9 +50,24 @@ jobs:
       - name: Exercise real CNG, DPAPI, backup recovery and saved login
         shell: pwsh
         run: python source/tests/windows-private-storage.py channel/FPV-Komisiia-PC.exe windows-private-storage.json
+      - name: Verify real WinHTTP gzip, redirect and decoded byte limits
+        shell: pwsh
+        run: python source/tests/windows-http-compression.py windows-http-compression.json
+      - name: Verify offline exam delivery with the actual Windows EXE
+        if: github.event_name == 'workflow_dispatch' && inputs.exam_delivery
+        shell: pwsh
+        working-directory: source
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+          npx playwright install chromium
+          node tests/windows-exam-delivery.mjs ../channel/FPV-Komisiia-PC.exe ../windows-exam-delivery.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: windows-native-storage-audit
-          path: windows-private-storage.json
+          path: |
+            windows-private-storage.json
+            windows-http-compression.json
+            windows-exam-delivery.json
           if-no-files-found: warn

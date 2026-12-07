@@ -22,11 +22,12 @@ class Range {
   setValues(values) {
     for (let y = 0; y < this.rowCount; y += 1) {
       const target = this.sheet.ensureRow(this.row - 1 + y);
-      for (let x = 0; x < this.columnCount; x += 1) target[this.column - 1 + x] = values[y][x];
+      for (let x = 0; x < this.columnCount; x += 1) {target[this.column - 1 + x] = values[y][x];this.sheet.formulas?.delete((this.row+y)+':'+(this.column+x));}
     }
     return this;
   }
   getValue() { return this.getValues()[0][0]; }
+  getFormulas() {return Array.from({length:this.rowCount},(_,y)=>Array.from({length:this.columnCount},(_,x)=>this.sheet.formulas?.get((this.row+y)+':'+(this.column+x))||''));}
   createTextFinder(text) {
     const range=this;let entire=false,sensitive=false,regex=false;
     const finder={
@@ -47,6 +48,7 @@ class Range {
   }
   getDisplayValues() {return this.getValues().map(row=>row.map(value=>String(value)));}
   setValue(value) { return this.setValues([[value]]); }
+  setFormula(value) {this.setValue(value);this.sheet.formulas.set(this.row+':'+this.column,value);return this;}
   setFontWeight() { return this; }
   setBackground() { return this; }
   setBackgrounds() { return this; }
@@ -68,6 +70,7 @@ class Sheet {
     this.id=crypto.randomInt(1,2000000000);
     this.name = name;
     this.rows = [];
+    this.formulas = new Map();
     this.maxColumns = 1;
     this.maxRows = 1000;
     this.hidden = false;
@@ -138,6 +141,7 @@ class Spreadsheet {
   getUrl() { return `https://docs.google.com/spreadsheets/d/${this.id}/edit`; }
   getSheets() { return [...this.sheets.values()]; }
   getSheetByName(name) { return this.sheets.get(name) || null; }
+  getSheetById(id) {return this.getSheets().find(sheet=>sheet.id===id)||null;}
   insertSheet(name) {
     const sheet = new Sheet(name);
     sheet.book=this;
@@ -151,12 +155,14 @@ class KeyValueStore {
   getProperties() { return Object.fromEntries(this.values); }
   getProperty(key) { return this.values.get(key) ?? null; }
   setProperty(key, value) { this.values.set(key, String(value)); return this; }
+  setProperties(values) { for (const [key,value] of Object.entries(values)) this.setProperty(key,value); return this; }
   deleteProperty(key) { this.values.delete(key); return this; }
 }
 
 class CacheStore {
   constructor() { this.values = new Map(); }
   get(key) { return this.values.get(key) ?? null; }
+  getAll(keys) { return Object.fromEntries(keys.filter(key=>this.values.has(key)).map(key=>[key,this.values.get(key)])); }
   put(key, value) { this.values.set(key, String(value)); }
   remove(key) { this.values.delete(key); }
 }
@@ -213,7 +219,7 @@ const context = vm.createContext({
   },
   PropertiesService: {getScriptProperties: () => properties},
   CacheService: {getScriptCache: () => cache},
-  LockService: {getScriptLock: () => lock},
+  LockService: {getScriptLock: () => lock,getUserLock:()=>({tryLock:()=>true,releaseLock(){}})},
   Utilities: {
     Charset:{UTF_8:"UTF-8"},
     DigestAlgorithm: {SHA_256:"sha256"},
@@ -261,7 +267,8 @@ function expectCode(action, expected) {
 }
 
 assert.match(context.setupCommission(), /окрема таблиця результатів/i);
-assert.equal(spreadsheet.sheets.size, 21);
+assert.equal(spreadsheet.sheets.size, 23);
+assert.ok(spreadsheet.getSheetByName('_Паузи_іспитів'));
 assert.ok(spreadsheet.getSheetByName('_Частини_тестів'));
 assert.ok(spreadsheet.getSheetByName('_Видалені_результати'));
 assert.equal(api("GET", "/api/app-info").latestVersionName, releaseName);

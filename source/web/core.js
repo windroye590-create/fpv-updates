@@ -1,4 +1,4 @@
-export const APP_VERSION='1.0.8';
+export const APP_VERSION='1.0.9';
 export const PREVIEW_BUILD=false;
 // Suspended browser timers must not stop the EXE. Closing is an explicit event.
 export function createHostWindow({local,beacon,key,windowId,alive,updating}){
@@ -36,23 +36,40 @@ export async function keyFor(password,salt){
 export async function credential(password){const salt=b64(crypto.getRandomValues(new Uint8Array(16)));return {passwordSalt:salt,passwordHash:b64(await keyFor(password,salt))};}
 export async function proof(password,salt,nonce){const key=await crypto.subtle.importKey('raw',await keyFor(password,salt),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(await crypto.subtle.sign('HMAC',key,bytes(nonce)));}
 export async function signIn(username,password,groupName,request,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),random=Math.random){
- const transient=new Set(['CHALLENGE_EXPIRED','NETWORK','TIMEOUT','BUSY','HTTP_408','HTTP_429','HTTP_500','HTTP_502','HTTP_503','HTTP_504']);
- for(let attempt=0;attempt<7;attempt++){
+ const transient=new Set(['CHALLENGE_EXPIRED','NETWORK','TIMEOUT','BUSY','SERVER_ERROR','HTTP_408','HTTP_429','HTTP_500','HTTP_502','HTTP_503','HTTP_504']);
+ for(let attempt=0;attempt<11;attempt++){
   try{
    const identity={username:username.trim(),groupName};
    const challenge=await request('/api/challenge',identity);
    if(typeof challenge.salt!=='string'||!challenge.salt||typeof challenge.nonce!=='string'||!challenge.nonce)throw Object.assign(Error('Сервер не повернув дані для безпечного входу.'),{code:'BAD_LOGIN_RESPONSE'});
+   try{if(unb64(challenge.salt).length!==16)throw Error();}catch{throw Object.assign(Error('Сервер повернув пошкоджені дані входу. Зверніться до інструктора для відновлення пароля цього акаунта.'),{code:'BAD_LOGIN_RESPONSE'});}
    const value=await proof(password,challenge.salt,challenge.nonce);
    return await request('/api/login',{...identity,nonce:challenge.nonce,proof:value});
-  }catch(error){if(attempt>=(['NETWORK','TIMEOUT'].includes(error.code)?1:6)||!transient.has(error.code))throw error;const cap=Math.min(1500*2**attempt,10000);await pause(Math.round(cap*(.5+random()*.5)));}
+  }catch(error){if(attempt>=(['NETWORK','TIMEOUT'].includes(error.code)?1:error.code==='SERVER_ERROR'?2:10)||!transient.has(error.code))throw error;const cap=Math.min(1500*2**attempt,10000);await pause(Math.round(cap*(.5+random()*.5)));}
  }
 }
 export function payload(method,path,token='',body={}){if(!['GET','POST','DELETE'].includes(method)||!path.startsWith('/api/')||path.includes('..'))throw Error('Некоректний запит');return {action:'api',method,path,token,body,writtenProtocol:1,choiceProtocol:2,testAccessProtocol:1,deliveryProtocol:1,retakeProtocol:1};}
-export async function requestCapacity(request,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),random=Math.random){
- for(let attempt=0;;attempt++){
+export function apiReply(reply,path){
+ const missingProtocol=path.startsWith('/api/exam-session')?reply?.examProtocol==null:path.startsWith('/api/account-state')?reply?.accountSyncProtocol==null:false;
+ const health=reply?.loadTestSandbox===true||reply?.status==='online'&&Number.isInteger(reply.version)&&typeof reply.serverBuild==='string';
+ if(reply?.ok===true&&(health||missingProtocol))return {ok:false,code:'BAD_API_RESPONSE',error:'Сервер повернув неповну відповідь. Оновіть дані; збережені відповіді залишаються на ПК.'};
+ return reply;
+}
+export function apiReplaySafe(method,path,body){
+ if(method==='GET')return true;
+ if(method!=='POST')return false;
+ if(path==='/api/results'||/^\/api\/tests\/[^/]+\/start$/.test(path))return typeof body?.submissionId==='string'&&!!body.submissionId;
+ if(path==='/api/account-state/document'||/^\/api\/exam-session\/(start|claim|finish|release)$/.test(path)||/^\/api\/instructor\/tests\/[^/]+\/individual-retake$/.test(path))return typeof body?.requestId==='string'&&!!body.requestId;
+ return false;
+}
+export async function requestCapacity(request,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),random=Math.random,capacity=true,replaySafe=false){
+ let busy=0,missing=0;
+ for(;;){
   const reply=await request();
-  if(reply?.ok!==false||!['BUSY','HTTP_429'].includes(reply.code)||attempt>=4)return reply;
-  const cap=Math.min(1500*2**attempt,8000);await pause(Math.round(cap*(.5+random()*.5)));
+  if(reply?.ok===false&&reply.code==='BAD_API_RESPONSE'&&replaySafe&&missing++<2){await pause(Math.round(2500*(1+random())));continue;}
+  if(!capacity)return reply;
+  if(reply?.ok!==false||!['BUSY','HTTP_429'].includes(reply.code)||busy>=4)return reply;
+  const cap=Math.min(1500*2**busy++,8000);await pause(Math.round(cap*(.5+random()*.5)));
  }
 }
 export function resetDeletedTraining(a,deletions){
@@ -82,7 +99,7 @@ export function blankQuestion(){return {id:'0',type:'choice',maxPoints:1,rubric:
 export function newDraft(){return {localId:crypto.randomUUID(),localRevision:0,replacesId:'',title:'',description:'',mode:'training',durationMinutes:20,passingPercent:70,published:true,assignedGroups:[],randomizeQuestions:true,randomizeAnswers:true,questions:[blankQuestion()]};}
 export function draftFrom(test,replacesId=''){
  if(!test||typeof test!=='object'||Array.isArray(test))throw Error('Файл має містити об’єкт тесту.');
- if(isRetakeTest(test))throw Error('Повторне проходження тестів вимкнено. Цей файл повторної спроби не можна імпортувати.');
+ if(isRetakeTest(test))throw Error('Повторне проходження через імпорт недоступне. Індивідуальне перескладання відкриває інструктор через керування доступом.');
  if(test.title!=null&&typeof test.title!=='string'||test.description!=null&&typeof test.description!=='string')throw Error('Назва й опис тесту мають бути текстом.');
  if(!Array.isArray(test.questions)||test.questions.length<1||test.questions.length>200)throw Error('У тесті має бути від 1 до 200 питань.');
  for(const q of test.questions){
@@ -152,8 +169,24 @@ export function validateRecovery(value,userId,testId,submissionId){
   throw Object.assign(Error('Сервер не підтвердив отримання збереженої роботи. Відповіді залишено на цьому ПК.'),{code:'BAD_RESULT_RESPONSE'});
  return value;
 }
-export function isRetakeTest(test){return !!test?.retryUserId||String(test?.description||'').includes('[[LK-RETRY:');}
-export function cadetTests(tests){return (tests||[]).filter(t=>!isRetakeTest(t));}
+export function isRetakeTest(test){return !!test?.retryUserId||test?.individualRetake!==undefined||String(test?.description||'').includes('[[LK-RETRY:');}
+// Only server DTOs with a recipient and a source work can enter the run paths.
+// File import deliberately uses the broader isRetakeTest check above.
+export function individualRetake(test){
+ const value=test?.individualRetake;
+ return value&&typeof value==='object'&&!Array.isArray(value)&&['userId','sourceTestId','sourceResultId'].every(k=>typeof value[k]==='string'&&value[k].length>0&&value[k].length<=100&&value[k]!=='0')&&typeof test.description==='string'&&!!marker(test.description,'RETRY')&&(!test.retryUserId||id(test.retryUserId)===value.userId)?value:null;
+}
+export function availableTest(test,user){
+ if(!test)return false;if(!isRetakeTest(test))return true;
+ const value=individualRetake(test);return !!value&&!!user&&(user.role==='instructor'||user.role==='cadet'&&id(user.id)===value.userId);
+}
+export function cadetTests(tests,user){return (tests||[]).filter(t=>availableTest(t,user));}
+export function retakeCadetChoices(cadets,query='',selectedId=''){
+ const text=query.trim().toLocaleLowerCase('uk-UA'),seen=new Set(),all=(cadets||[]).filter(u=>u?.role==='cadet'&&id(u.id)&&!seen.has(id(u.id))&&seen.add(id(u.id)));
+ const eligible=all.filter(u=>u.active!==false),matches=eligible.filter(u=>[u.fullName,u.username,u.groupName].join(' ').toLocaleLowerCase('uk-UA').includes(text)),items=matches.slice(0,LIST_PAGE_SIZE),selected=all.find(u=>id(u.id)===id(selectedId));
+ if(selected&&!items.some(u=>id(u.id)===id(selected.id)))items.unshift(selected);
+ return {items,matched:matches.length,limit:LIST_PAGE_SIZE};
+}
 export function enrichReview(rows,test){
  const questions=new Map((test?.questions||[]).map(q=>[id(q.id),q]));
  return (Array.isArray(rows)?rows:[]).filter(row=>row&&typeof row==='object').map(row=>{
@@ -163,15 +196,32 @@ export function enrichReview(rows,test){
   return {...row,questionText:row.questionText||q?.text||'',selectedAnswerIds:selected,correctAnswerIds:correct,selectedAnswerText:row.selectedAnswerText||(selected.length?text(selected):'Без відповіді'),correctAnswerText:row.correctAnswerText||text(correct)||'Відповідь недоступна'};
  });
 }
-export function retryable(code){return ['NETWORK','LOCAL_HOST_UNAVAILABLE','TIMEOUT','BUSY','HTTP_408','HTTP_429','HTTP_500','HTTP_502','HTTP_503','HTTP_AUTH','SERVER_ERROR','EMPTY','BAD_JSON','BAD_RESULT_RESPONSE','RESULT_DELETION_PENDING'].includes(code);}
+export function retryable(code){return ['NETWORK','LOCAL_HOST_UNAVAILABLE','TIMEOUT','BUSY','STATE_BUSY','HTTP_408','HTTP_429','HTTP_500','HTTP_502','HTTP_503','HTTP_AUTH','SERVER_ERROR','EMPTY','BAD_JSON','BAD_RESULT_RESPONSE','BAD_EXAM_RESPONSE','BAD_API_RESPONSE','RESULT_DELETION_PENDING'].includes(code);}
 export function canRetrySubmission(p){return !p.permanent||retryable(p.failureCode);}
+export function submissionDue(p,now){return canRetrySubmission(p)&&(p.permanent||!(p.nextAt>now));}
 export function retryDelay(n,random=Math.random){const cap=Math.min(10000*2**Math.min(Math.max(n-1,0),5),300000);return Math.round(cap*(.5+random()*.5));}
+// A busy but reachable server needs staggered retries, not minutes of offline
+// backoff. Network outages retain their longer exponential delays.
+export function deliveryRetryDelay(n,code,random=Math.random){
+ if(!['BUSY','STATE_BUSY','HTTP_429'].includes(code))return retryDelay(n,random);
+ const cap=Math.min(3000*2**Math.min(Math.max(n-1,0),2),12000);
+ return Math.round(cap*(.75+random()*.5));
+}
+// Capacity refusals do not count as consecutive network outages (or vice versa).
+export function nextDeliveryRetry(previous,code){
+ const kind=['BUSY','STATE_BUSY','HTTP_429'].includes(code)?'capacity':'network';
+ return {kind,attempt:previous?.kind===kind?Math.min((previous.attempt||0)+1,32):1};
+}
+export function examRetryDelay(n,code,random=Math.random){
+ if(['BUSY','STATE_BUSY','HTTP_429'].includes(code))return deliveryRetryDelay(n,code,random);
+ return Math.round(Math.min(5000*2**Math.min(n,3),30000)*(.5+random()*.5));
+}
 export function mergeResults(a,b){return [...new Map([...a,...b].map(r=>[id(r.id),r])).values()].sort((x,y)=>Date.parse(y.completedAt)-Date.parse(x.completedAt));}
 export function completed(testId,results,pending,run,deletedTests=[]){return deletedTests.includes(id(testId))||results.some(r=>id(r.testId)===id(testId))||pending.some(p=>id(p.body.testId)===id(testId))||(run&&id(run.test.id)===id(testId));}
 export function resultCSV(results){const value=v=>{let s=String(v??'');if(/^[\t\r\n ]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};const rows=[['ПІБ','Група','Тест','Правильних з вибором','Неправильних з вибором','Час, с','Підсумковий бал, %','Дата','Стан перевірки','Набрано балів','Максимум балів','Підтвердження збереженої роботи'],...results.map(r=>[r.userName,r.groupName,r.testTitle,r.correct,choiceCount(r)-r.correct,r.durationSeconds,pendingReview(r)?'':r.score,r.completedAt,pendingReview(r)?'Очікує перевірки':'Перевірено',r.earnedPoints??r.correct,r.maxPoints??r.total,r.examRecovered?'Підтвердив інструктор: '+r.recoveredBy+'; час не перевірено сервером':''])];return '\uFEFF'+rows.map(row=>row.map(value).join(';')).join('\r\n');}
 
-export function nameOf(u){return String(u?.fullName||u?.username||'').replace(/ · (Розробник(?:\/Інструктор)?|Старший викладач|Викладач|Старший інструктор|Інструктор)$/,'');}
-export function titleOf(u){return u.role==='cadet'?u.groupName||'Курсант':u.username.toLowerCase()==='windroy'?'Розробник':u.fullName.split(' · ')[1]||'Інструктор';}
+export function nameOf(u){return String(u?.fullName||u?.username||'').replace(/ · (Розробник\/Інструктор|Розробник|Старший викладач|Викладач|Старший інструктор|Інструктор)$/,'');}
+export function titleOf(u){return u.role==='cadet'?u.groupName||'Курсант':u.username.toLowerCase()==='windroy'?'Розробник':(u.fullName.split(' · ')[1]||'Інструктор').replace(/^Розробник\/Інструктор$/,'Розробник');}
 export function transferredCadet(response,previous,target){const u=response?.user;if(response?.transferred!==true||!u||String(u.id)!==String(previous.id)||u.role!=='cadet'||u.username!==previous.username||u.groupName!==target.name)throw Object.assign(Error('Сервер не підтвердив переведення цього курсанта. Оновіть список.'),{code:'BAD_RESPONSE'});return u;}
 // Full snapshots make the current journal independently recoverable after a crash.
 // Incomplete drafts are valid here; publication validation remains separate.

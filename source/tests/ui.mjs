@@ -53,7 +53,7 @@ try{
  page=await browser.newPage({viewport:{width:1440,height:1000},locale:'ru-RU'});
  page.on('pageerror',x=>failures.push(x.message));page.on('dialog',d=>d.accept());
  await page.goto(origin+'/?key=local');await page.getByRole('heading',{name:'Вхід до кабінету'}).waitFor();
- await mark('Instructor registration explains where to obtain the code',async()=>{await click('auth-mode');await page.getByText('Отримати можливо у інших інструкторів',{exact:true}).waitFor();await click('auth-mode');});
+ await mark('Instructor registration explains where to obtain the code',async()=>{await click('auth-mode');await page.getByText('Код реєстрації надає розробник.',{exact:true}).waitFor();await click('auth-mode');});
  await mark('Registration validation stays Ukrainian in a Russian-language browser',async()=>{
   await click('auth-mode');await page.locator('#auth-form button.primary').click();
   for(const name of ['fullName','username','password','inviteCode'])assert.equal(await page.locator(`input[name=${name}]`).evaluate(el=>el.validationMessage),'Заповніть це поле.');
@@ -92,7 +92,7 @@ try{
  await mark('Instructor sees cadet result submitted from PC',async()=>{await click('logout');await login('instructor','WindRoy','instructor-password');await page.locator('.nav button[data-page=results]').click();await page.getByRole('heading',{name:'Результати та перевірка'}).waitFor();await page.locator('#filter').fill('Перевірка ПК Курсант');await page.waitForFunction(()=>document.querySelector('#results-table')?.textContent.includes('33%'));});
  await mark('Instructor results have no action to grant retakes',async()=>{assert.equal(await page.locator('button[data-action=allow-retry]').count(),0);assert.equal(await page.getByRole('button',{name:/Дозволити повтор/}).count(),0);});
  await mark('Theme and account cache survive restart',async()=>{await click('theme');await page.waitForFunction(()=>document.body.classList.contains('dark'));assert.equal(state.theme,'dark');await page.reload();await page.getByRole('heading',{name:'Кабінет інструктора'}).waitFor();assert.ok(await page.locator('body').evaluate(el=>el.classList.contains('dark')));});
- await mark('Cached instructor cabinet remains usable while offline',async()=>{offline=true;await click('refresh');await page.waitForFunction(()=>document.querySelector('.notice')?.textContent.includes('обрив'));assert.ok((await page.locator('.stat').count())>=4);offline=false;await click('refresh');await page.waitForFunction(()=>document.querySelector('.topbar')?.textContent.includes('Оновлено'));});
+ await mark('Cached instructor cabinet remains usable while offline',async()=>{offline=true;await click('refresh');await page.waitForFunction(()=>[...document.querySelectorAll('.notice')].some(el=>el.textContent.includes('обрив')));assert.ok((await page.locator('.stat').count())>=4);offline=false;await click('refresh');await page.waitForFunction(()=>document.querySelector('.topbar')?.textContent.includes('Оновлено'));});
  const otherGroup=api('POST','/api/instructor/groups',instructorToken,{name:'ПК — інша група для видалення'}).group;
  const deletionPassword=await (await import('../web/core.js')).credential('deletion-ui-password');
  const deletionCadets=[group,otherGroup,otherGroup].map((g,i)=>api('POST','/api/register','',{fullName:'Перевірка видалення '+(i+1),username:'ui_delete_'+i,groupId:g.id,...deletionPassword}));

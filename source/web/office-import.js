@@ -108,7 +108,7 @@ async function archive(bytes){
   entries.set(name,{method,crc,compressed,uncompressed,start});at+=46+len+extra+comment;
  }
  if(at!==end)fail('Пошкоджений каталог Office.');let expanded=0;
- return {has:name=>entries.has(name),async read(name){const e=entries.get(name);if(!e)return null;let output;
+ return {names:()=>[...entries.keys()],has:name=>entries.has(name),async read(name){const e=entries.get(name);if(!e)return null;let output;
   if(e.method===0)output=bytes.slice(e.start,e.start+e.compressed);
   else if(e.method===8){if(typeof DecompressionStream==='undefined')fail('Оновіть Microsoft Edge або Chrome для імпорту Office.');
    const reader=new Blob([bytes.subarray(e.start,e.start+e.compressed)]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),chunks=[];let length=0;
@@ -171,3 +171,5 @@ export async function importOffice(filename,input){
   if(!zip.has('xl/workbook.xml'))fail('Це не книга Excel .xlsx.');return await excel(zip,filename);
  }catch(error){if(error instanceof TypeError||error instanceof RangeError||error?.name==='DataError')throw Error('Не вдалося прочитати Office. Файл може бути пошкоджений; перезбережіть його та повторіть.');throw error;}
 }
+// The instructor's local Word template reuses the same bounded ZIP reader.
+export const readOfficeArchive=input=>archive(input instanceof Uint8Array?input:new Uint8Array(input));

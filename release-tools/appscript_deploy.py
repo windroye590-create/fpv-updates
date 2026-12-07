@@ -228,7 +228,8 @@ def apply(client, settings, path, receipt, check=health):
         require(content_hash(updated.get('entryPoints', [])) == receipt['entryPointsSHA256'],
                 'Deployment URL or access settings changed')
         result = check(settings, receipt['targetBuild'], attempts=20)
-        return {**result, 'deployed': True, 'version': new_version, 'previousVersion': version}
+        return {**result, 'deployed': True, 'version': new_version, 'previousVersion': version,
+                'previousBuild': receipt['previousBuild']}
     except Exception as error:
         try:
             if deployment_attempted:

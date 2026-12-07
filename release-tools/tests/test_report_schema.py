@@ -60,4 +60,39 @@ class ReportMigrationTests(unittest.TestCase):
         def read(request):return {'ok':True,'groups':[]} if request.data else self.ready()
         with self.assertRaisesRegex(RuntimeError,'retains the migration backup'):schema.verify(self.settings,self.build,read=read,pause=lambda _:None,attempts=2)
 
+    def test_per_test_tabs_must_be_finished_before_the_release_is_published(self):
+        responses=[self.ready(True,perTestResults=True,perTestResultsReady=False),{'ok':True,'groups':[]},self.ready(True,perTestResults=True,perTestResultsReady=False),self.ready(True,perTestResults=True,perTestResultsReady=False),{'ok':True,'groups':[]},self.ready(True,perTestResults=True,perTestResultsReady=True)]
+        calls=[]
+        def read(request):calls.append(request);return responses.pop(0)
+        result=schema.verify(self.settings,self.build,read=read,pause=lambda _:None)
+        self.assertTrue(result['perTestResultsReady']);self.assertEqual(sum(r.data is not None for r in calls),2)
+
+    def test_only_the_exact_previous_deployment_may_be_retried_without_initializer_writes(self):
+        previous='pc-api26-previous';calls=[]
+        responses=[self.ready(True,serverBuild=previous),self.ready(True,serverBuild=previous),self.ready(True)]
+        def read(request):calls.append(request);return responses.pop(0)
+        result=schema.verify_deployment(self.settings,{'status':'passed','api':26,'serverBuild':self.build,'deployed':True,'previousBuild':previous},read=read,pause=lambda _:None)
+        self.assertEqual(result['status'],'passed');self.assertEqual(len(calls),3);self.assertTrue(all(r.data is None for r in calls))
+
+    def test_a_stale_post_initializer_health_response_requires_a_fresh_target_response(self):
+        previous='pc-api26-previous';calls=[]
+        responses=[self.ready(),{'ok':True,'groups':[]},self.ready(True,serverBuild=previous),self.ready(True)]
+        def read(request):calls.append(request);return responses.pop(0)
+        self.assertEqual(schema.verify(self.settings,self.build,previous_build=previous,read=read,pause=lambda _:None)['status'],'passed')
+        self.assertEqual(sum(r.data is not None for r in calls),1)
+
+    def test_an_unrecognized_build_is_rejected_even_if_a_previous_build_is_known(self):
+        calls=[]
+        def read(request):calls.append(request);return self.ready(True,serverBuild='unrecognized')
+        with self.assertRaisesRegex(ValueError,'Unexpected server'):
+            schema.verify(self.settings,self.build,previous_build='previous',read=read,pause=lambda _:None)
+        self.assertEqual(len(calls),1);self.assertIsNone(calls[0].data)
+
+    def test_previous_build_readiness_never_counts_as_success_and_has_a_bounded_budget(self):
+        calls=[];previous='pc-api26-previous'
+        def read(request):calls.append(request);return self.ready(True,serverBuild=previous)
+        with self.assertRaisesRegex(RuntimeError,'still pending'):
+            schema.verify(self.settings,self.build,previous_build=previous,read=read,pause=lambda _:None,attempts=3)
+        self.assertEqual(len(calls),3);self.assertTrue(all(r.data is None for r in calls))
+
 if __name__=='__main__':unittest.main()
