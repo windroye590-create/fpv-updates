@@ -180,5 +180,16 @@
         }
       ]
     }
-  ]
+  ],
+  "verification": {
+    "status": "passed",
+    "release": "https://github.com/windroye590-create/fpv-updates/releases/tag/v1.0.9-preview.5",
+    "workflow": "https://github.com/windroye590-create/fpv-updates/actions/runs/47840937756",
+    "serverBuild": "pc-api26-4ae66c534df933c8",
+    "actualWindowsChecks": 24,
+    "sha256": "3627f359207b3e0296a0a92b3c9577f31689e967eb9a60e800606691ad582347",
+    "liveGoogleLoadMeasured": false,
+    "noNetworkExamQuestions": 50,
+    "noNetworkExamResults": 1
+  }
 }
